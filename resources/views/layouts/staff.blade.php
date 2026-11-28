@@ -11,6 +11,30 @@
   @php
     $su = auth()->user();
     $menunggu = \App\Models\Booking::whereIn('status_booking', ['menunggu', 'antre'])->count();
+
+    $resolveRoute = function (string $name): string {
+        $clean = rtrim($name, '*');
+        $candidates = [$clean, $clean . '.index'];
+
+        // Jika wildcard (mis. petugas.anggota*), cari route pertama yang diawali prefix tersebut
+        if (str_ends_with($name, '*')) {
+            foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
+                $rName = $route->getName();
+                if ($rName && str_starts_with($rName, $clean . '.') && in_array('GET', $route->methods(), true)) {
+                    $candidates[] = $rName;
+                }
+            }
+        }
+
+        foreach ($candidates as $candidate) {
+            if (\Illuminate\Support\Facades\Route::has($candidate)) {
+                return route($candidate);
+            }
+        }
+
+        return '#';
+    };
+
     $nav = [
       ['Beranda', 'petugas.dashboard', 'layout', 'petugas.dashboard', 0],
       ['Transaksi', 'petugas.transaksi', 'scan', 'petugas.transaksi', 0],
@@ -21,13 +45,19 @@
       ['Laporan', 'petugas.laporan', 'chart', 'petugas.laporan', 0],
       ['Cetak QR', 'qr.index', 'printer', 'qr.*', 0],
     ];
+
+    $profilUrl = \Illuminate\Support\Facades\Route::has('profil')
+      ? route('profil')
+      : (\Illuminate\Support\Facades\Route::has('profile.show')
+          ? route('profile.show')
+          : (\Illuminate\Support\Facades\Route::has('profile.index') ? route('profile.index') : '#'));
   @endphp
   <header class="sticky top-0 z-30 bg-royal text-white shadow-lg shadow-ink/20">
     <div class="mx-auto flex max-w-[92rem] items-center gap-3 px-4 py-3 lg:gap-5 lg:px-8">
       <a href="{{ route('petugas.dashboard') }}" class="shrink-0 text-xl font-extrabold">DigiPus.<span class="ml-2 rounded-md bg-amber px-2 py-0.5 align-middle text-[0.6rem] font-bold tracking-widest">PETUGAS</span></a>
       <nav class="no-sb flex flex-1 gap-1 overflow-x-auto" aria-label="Menu petugas">
         @foreach ($nav as [$label, $name, $icon, $pattern, $count])
-          <a href="{{ route(rtrim($name, '*') === $name ? $name : rtrim($name, '*')) }}" class="pill-i {{ request()->routeIs($pattern) ? 'on' : '' }}">
+          <a href="{{ $resolveRoute($name) }}" class="pill-i {{ request()->routeIs($pattern) ? 'on' : '' }}">
             @include('partials.icons', ['icon' => $icon]){{ $label }}@if ($count) <span class="rounded-full bg-amber px-1.5 text-[0.65rem] font-bold text-white">{{ $count }}</span>@endif
           </a>
         @endforeach
@@ -41,7 +71,7 @@
           <p class="truncate text-sm font-semibold">{{ $su->name }}</p>
           <p class="text-xs text-neutral-500">{{ $su->roleLabel() }}</p>
           @if ($su->isAdmin())<a href="{{ route('admin.dashboard') }}" class="mt-3 block rounded-xl bg-ink/5 py-2 text-center text-xs font-semibold text-ink hover:bg-ink/10">Buka panel Admin</a>@endif
-          <a href="{{ route('profil') }}" class="mt-2 block rounded-xl bg-ink/5 py-2 text-center text-xs font-semibold text-ink hover:bg-ink/10">Profil &amp; kata sandi</a>
+          <a href="{{ $profilUrl }}" class="mt-2 block rounded-xl bg-ink/5 py-2 text-center text-xs font-semibold text-ink hover:bg-ink/10">Profil &amp; kata sandi</a>
           <form method="POST" action="{{ route('logout') }}" class="mt-2">@csrf<button class="w-full rounded-xl bg-ink/5 py-2 text-xs font-semibold text-ink hover:bg-ink hover:text-white">Keluar</button></form>
         </div>
       </div>

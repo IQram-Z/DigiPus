@@ -49,13 +49,14 @@ class DatabaseSeeder extends Seeder
 
         $admin = $akun('Administrator', 'admin', 'administrator');
         $akun('Petugas Perpustakaan', 'petugas', 'petugas');
-        $demo = $akun('Demo Anggota', 'demo', 'anggota');           // akun uji coba anggota
+        $demo = $akun('Demo Anggota', 'demo', 'anggota', ['bio' => 'Mahasiswa Sistem Informasi Kota Cerdas.']);           // akun uji coba anggota
         $akun('Tamu Pengunjung', 'tamu', 'pengunjung');             // akun uji coba pengunjung (belum anggota)
         $akun('Calon Anggota', 'calon', 'pengunjung', ['pengajuan_at' => now()->subHours(3)]); // contoh pengajuan keanggotaan
 
         $a = Anggota::create([
             'user_id' => $demo->id, 'no_anggota' => 'DP-2026-0142', 'tgl_daftar' => now(),
             'berlaku_sampai' => now()->addYears(2), 'didaftarkan_oleh' => $admin->id,
+            'no_telepon' => '0812-3456-7890', 'alamat' => 'Jl. Brigjen H. Hasan Basri, Banjarmasin',
         ]);
 
         // ---- Transaksi contoh untuk akun demo ----

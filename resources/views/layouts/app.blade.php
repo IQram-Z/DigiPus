@@ -32,7 +32,7 @@
     </nav>
     <hr class="-mx-1 my-[1.4rem] border-neutral-300 lg:-mx-1.5">
     <nav class="space-y-[1.15rem]">
-      <a href="{{ route('profil') }}" class="nav-i {{ request()->routeIs('profil') ? 'on' : '' }}"><span class="tile">@include('partials.icons', ['icon' => 'user'])</span>Profil</a>
+      <a href="{{ route('profile.index') }}" class="nav-i {{ request()->routeIs('profile.index') ? 'on' : '' }}"><span class="tile">@include('partials.icons', ['icon' => 'user'])</span>Profil</a>
       <a href="#" data-soon="Help" class="nav-i"><span class="tile">@include('partials.icons', ['icon' => 'help'])</span>Help</a>
     </nav>
     <hr class="-mx-1 my-[1.4rem] border-neutral-300 lg:-mx-1.5">

@@ -1,0 +1,3 @@
+{{-- Bintang rating. Pakai: @include('partials.stars', ['val' => 4.5, 'w' => '1rem']) --}}
+@php $full = (int) round((float) $val); $w = $w ?? '1rem'; @endphp
+<span class="stars-sm" role="img" aria-label="Rating {{ $val }} dari 5">@for ($i = 1; $i <= 5; $i++)<svg viewBox="0 0 24 24" style="width:{{ $w }};height:{{ $w }}" fill="{{ $i <= $full ? '#f2c94c' : '#d4d4d8' }}"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21l1.5-7L2 9.3l7-.8z"/></svg>@endfor</span>

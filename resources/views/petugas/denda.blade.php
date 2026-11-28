@@ -39,7 +39,7 @@
             <td>{{ $d->peminjaman->eksemplar->buku->judul }}</td>
             <td>{{ $d->jumlah_hari_terlambat }} hari &times; Rp {{ number_format($d->tarif_per_hari, 0, ',', '.') }}</td>
             <td class="font-bold text-ink">Rp {{ number_format($d->total_denda, 0, ',', '.') }}</td>
-            <td>@if ($d->status_pembayaran === 'lunas')<x-badge tone="green">Lunas {{ $d->tgl_bayar?->format('d/m/Y') }}</x-badge>@else<x-badge tone="red">Belum lunas</x-badge>@endif</td>
+            <td>@if ($d->status_pembayaran === 'lunas')<x-badge tone="green">Lunas {{ $d->tgl_bayar?->format('d/m/Y') }}</x-badge>@else<x-badge tone="red">Belum lunas</x-badge>@if ($d->bayar_diajukan_at) <x-badge tone="amber">Diajukan {{ $d->metode_bayar === 'tunai' ? 'tunai' : 'QRIS' }} &middot; {{ $d->bayar_diajukan_at->format('d/m H:i') }}</x-badge>@endif @endif</td>
             <td class="text-right">@if ($d->status_pembayaran === 'belum_lunas')
               <form method="POST" action="{{ route('petugas.bayar', $d) }}" data-confirm="Catat pembayaran denda ini sebagai lunas?">@csrf<button class="btn-s sm">Tandai lunas</button></form>@endif</td>
           </tr>

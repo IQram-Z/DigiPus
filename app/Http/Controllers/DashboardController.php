@@ -52,4 +52,36 @@ class DashboardController extends Controller
             'books' => $mapped->all(), 'featured' => $featured, 'categories' => $categories, 'stats' => $stats,
         ]);
     }
+        public function statistik(\Illuminate\Http\Request $request)
+{
+        $filter    = $request->get('filter', 'populer'); // 'populer' | 'terbanyak' | 'rating'
+        $weekStart = now()->subDays(7);
+
+        $books = \App\Models\Buku::with('kategori')
+            ->withCount([
+                'peminjaman as minggu_ini_count' => fn($q) => $q->where('created_at', '>=', $weekStart),
+                'peminjaman as total_pinjam_count',
+            ])
+            ->get()
+            ->map(function ($book) {
+                $avg = \Illuminate\Support\Facades\DB::table('buku_reviews')
+                    ->where('buku_id', $book->id)
+                    ->avg('rating');
+                $book->avg_rating = round((float) ($avg ?? 0), 1);
+                $book->popular_score = ($book->mingu_ini_count * 3) + $book->avg_rating;
+                return $book;
+            });
+
+        $sortedBooks = match ($filter) {
+            'terbanyak' => $books->sortByDesc('total_pinjam_count')->values(),
+            'rating'    => $books->sortByDesc('avg_rating')->values(),
+            default     => $books->sortByDesc('popular_score')->values(),
+        };
+
+        return view('statistik.index', [
+            'books'     => $sortedBooks,
+            'filter'    => $filter,
+            'periode'   => $weekStart->translatedFormat('d M Y') . ' – ' . now()->translatedFormat('d M Y'),
+         ]);
+    }
 }

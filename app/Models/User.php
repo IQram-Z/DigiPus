@@ -12,13 +12,16 @@ class User extends Authenticatable
 
     protected $fillable = [
         'name', 'username', 'email', 'password', 'role', 'status_akun', 'provider', 'provider_id', 'foto',
-        'pengajuan_at', 'email_verified_at',
+        'pengajuan_at', 'email_verified_at', 'bio', 'username_updated_at',
     ];
     protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
     {
-        return ['email_verified_at' => 'datetime', 'pengajuan_at' => 'datetime', 'password' => 'hashed'];
+        return [
+            'email_verified_at' => 'datetime', 'pengajuan_at' => 'datetime', 'username_updated_at' => 'datetime',
+            'password' => 'hashed',
+        ];
     }
 
     public function anggota() { return $this->hasOne(Anggota::class); }
@@ -52,8 +55,19 @@ class User extends Authenticatable
         };
     }
 
+    /** Foto profil: URL penuh (mis. foto Google), path unggahan (storage/avatars/..), atau avatar bawaan. */
     public function fotoUrl(): string
     {
-        return $this->foto ?: asset('covers/avatar.jpg');
+        if (! $this->foto) {
+            return asset('images/default-avatar.png');
+        }
+
+        if (str_starts_with($this->foto, 'http://') || str_starts_with($this->foto, 'https://')) {
+            return $this->foto;
+        }
+
+        $clean = ltrim(preg_replace('#^storage/#', '', $this->foto), '/');
+
+        return asset('storage/' . $clean);
     }
 }
