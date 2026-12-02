@@ -1,5 +1,4 @@
 <?php
-
 use App\Http\Controllers\Admin\{
     AdminController,
     AnggotaController,
@@ -15,82 +14,82 @@ use App\Http\Controllers\{
     DashboardController,
     LaporanController,
     MemberController,
+    NotifikasiController,
     ProfileController,
     QrController,
     ScanController,
-    SocialAuthController
+    SocialAuthController,
+    StatistikController
 };
 use Illuminate\Support\Facades\Route;
-
 Route::redirect('/', '/dashboard');
-
 // ---------- Tamu (belum login) ----------
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register']);
-
     // login / daftar dengan Google & Apple (Apple memanggil callback lewat POST)
     Route::get('/auth/{provider}/redirect', [SocialAuthController::class, 'redirect'])->name('auth.redirect');
     Route::match(['get', 'post'], '/auth/{provider}/callback', [SocialAuthController::class, 'callback'])->name('auth.callback');
 });
-
 // ---------- Semua pengguna yang sudah login ----------
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-
+    // Notifikasi
+    Route::get('/notifikasi', [NotifikasiController::class, 'index'])->name('notifikasi.index');
+    Route::post('/notifikasi/baca', [NotifikasiController::class, 'tandaiDibaca'])->name('notifikasi.baca');
+    Route::post('/notifikasi/baca-semua', [NotifikasiController::class, 'tandaiSemuaDibaca'])->name('notifikasi.baca.semua');
+    // Statistik perpustakaan
+    Route::get('/statistik', [StatistikController::class, 'index'])->name('statistik');
+    // Halaman utama PROFIL (semua role; anggota diarahkan ke koleksi, staf ke profil staf)
+    Route::get('/profil', [ProfileController::class, 'index'])->name('profile.index');
+    Route::get('/profile', [ProfileController::class, 'index'])->name('profile.alias');
+    // Update nama/password & foto profil untuk semua user yang login (termasuk admin & petugas)
+    Route::put('/profile/update', [ProfileController::class, 'update'])->name('profile.update.put');
+    Route::post('/profile/password', [ProfileController::class, 'ubahPassword'])->name('profile.password');
+    Route::post('/profile/avatar', [ProfileController::class, 'avatar'])->name('profile.avatar');
     // Detail buku, ulasan, favorit & bookmark
     Route::get('/buku/{buku}', [BukuDetailController::class, 'show'])->name('buku.show');
     Route::post('/buku/{buku}/review', [BukuDetailController::class, 'storeReview'])->name('buku.review.store');
     Route::post('/buku/{buku}/toggle-favorite', [BukuDetailController::class, 'toggleFavorite'])->name('buku.favorite');
     Route::post('/buku/{buku}/toggle-bookmark', [BukuDetailController::class, 'toggleBookmark'])->name('buku.bookmark');
-
-    // Halaman utama PROFIL (Koleksi Bacaanku: Favorit, Wishlist, Sudah Dibaca)
-    Route::get('/profil', [ProfileController::class, 'index'])->name('profile.index');
-    Route::get('/profile', [ProfileController::class, 'index'])->name('profile.alias');
-
     // Toggle Favorit / Wishlist dari halaman koleksi atau detail buku
     Route::post('/koleksi/toggle', [ProfileController::class, 'toggleKoleksi'])->name('koleksi.toggle');
-
     // QR (pemeriksaan hak akses ada di controller)
     Route::get('/scan', [ScanController::class, 'index'])->name('scan');
     Route::post('/scan/resolve', [ScanController::class, 'resolve'])->name('scan.resolve');
     Route::post('/scan/pinjam', [ScanController::class, 'pinjam'])->name('scan.pinjam');
     Route::post('/scan/kembali', [ScanController::class, 'kembali'])->name('scan.kembali');
-
+    Route::post('/scan/baca-mulai', [ScanController::class, 'mulaiBaca'])->name('scan.baca.mulai');
+    Route::post('/scan/baca-selesai', [ScanController::class, 'selesaiBaca'])->name('scan.baca.selesai');
+    // Sesi baca di tempat (selesai baca -> masuk tab "Sudah dibaca")
+    Route::post('/baca/{bacaBuku}/selesai', [ProfileController::class, 'selesaiBaca'])->name('baca.selesai');
     // Booking: anggota saja (pengunjung ditolak dengan pesan di controller)
     Route::post('/booking/{buku}', [BookingController::class, 'store'])->name('booking.store');
 });
-
 // ---------- Pengunjung: ajukan jadi anggota ----------
 Route::middleware(['auth', 'role:pengunjung,anggota'])->group(function () {
     Route::get('/jadi-anggota', [MemberController::class, 'join'])->name('member.join');
     Route::post('/jadi-anggota', [MemberController::class, 'ajukan'])->name('member.ajukan');
 });
-
 // ---------- Anggota ----------
 Route::middleware(['auth', 'role:anggota'])->group(function () {
     Route::get('/peminjaman-saya', [MemberController::class, 'peminjaman'])->name('member.peminjaman');
     Route::delete('/booking/{booking}', [BookingController::class, 'destroy'])->name('booking.destroy');
 });
-
 // ---------- Profil anggota: kartu digital, riwayat pinjam, denda, edit profil ----------
 Route::middleware(['auth', 'role:anggota'])->prefix('profile')->name('profile.')->group(function () {
     Route::get('/peminjaman', [ProfileController::class, 'peminjaman'])->name('peminjaman');
     Route::get('/anggota', [ProfileController::class, 'kartu'])->name('kartu');
     Route::get('/edit', [ProfileController::class, 'edit'])->name('edit');
     Route::post('/update', [ProfileController::class, 'simpan'])->name('update');
-    Route::put('/update', [ProfileController::class, 'update'])->name('update.put');
-    Route::post('/password', [ProfileController::class, 'ubahPassword'])->name('password');
-    Route::post('/avatar', [ProfileController::class, 'avatar'])->name('avatar');
     Route::get('/denda', [ProfileController::class, 'dendaIndex'])->name('denda.index');
     Route::post('/denda/bayar', [ProfileController::class, 'bayarDenda'])->name('denda.pay');
     Route::get('/denda/{denda}/qris', [ProfileController::class, 'qrisDenda'])->name('denda.qris');
     Route::post('/denda/{denda}/selesai', [ProfileController::class, 'selesaiDenda'])->name('denda.finish');
 });
-
 // ---------- Petugas & Administrator ----------
 Route::middleware(['auth', 'role:petugas,administrator'])->group(function () {
     Route::prefix('petugas')->name('petugas.')->group(function () {
@@ -105,14 +104,13 @@ Route::middleware(['auth', 'role:petugas,administrator'])->group(function () {
         Route::post('/denda/{denda}/bayar', [PetugasController::class, 'bayar'])->name('bayar');
         Route::get('/anggota', [PetugasController::class, 'anggota'])->name('anggota');
         Route::get('/anggota/{anggota}', [PetugasController::class, 'anggotaShow'])->name('anggota.show');
+        Route::patch('/anggota/{anggota}/nama-lengkap', [PetugasController::class, 'updateNamaAnggota'])->name('anggota.nama.update');
         Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan');
     });
-
     Route::get('/qr', [QrController::class, 'index'])->name('qr.index');
     Route::get('/qr/cetak', [QrController::class, 'labels'])->name('qr.labels');
     Route::get('/qr/kartu/{anggota}', [QrController::class, 'kartu'])->name('qr.kartu');
 });
-
 // ---------- Administrator ----------
 Route::middleware(['auth', 'role:administrator'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');

@@ -1,74 +1,163 @@
 <?php
- 
+
 namespace App\Http\Controllers;
- 
-use App\Models\{Booking, Buku, KoleksiBuku, Peminjaman};
-use Illuminate\Support\Facades\{Auth, Cache, DB};
- 
-/**
- * Halaman Statistik: Populer, Paling Banyak Dipinjam, Rating Tertinggi.
- * Peringkat dihitung ulang SEKALI per minggu (cache berakhir tiap akhir minggu) -> "data diperbarui tiap minggu".
- * Yang di-cache hanya id + angka; judul/sampul/stok tetap dibaca langsung dari tabel buku (selalu sinkron).
- */
+
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
 class StatistikController extends Controller
 {
     public function index()
     {
-        $u = Auth::user();
-        $awal = now()->startOfWeek();
-        $akhir = now()->endOfWeek();
- 
-        $rank = Cache::remember('statistik:' . $awal->format('o-W'), $akhir, fn () => $this->hitung());
- 
-        $ids = collect($rank)->flatten(1)->pluck('id')->unique()->all();
-        $buku = Buku::denganStok()->whereIn('id', $ids)->get()->keyBy('id');
-        $fav = $u->idKoleksi('favorit');
-        $mark = $u->idKoleksi('bookmark');
- 
-        $tabs = [];
-        foreach ($rank as $nama => $baris) {
-            $tabs[$nama] = collect($baris)->values()->map(function ($r, $i) use ($buku, $fav, $mark, $nama) {
-                $b = $buku->get($r['id']);
-                if (! $b) return null;
-                $label = match ($nama) {
-                    'dipinjam' => $r['nilai'] . '× dipinjam',
-                    'rating' => number_format((float) $b->rating, 1) . ' / 5 · ' . (int) $b->jumlah_ulasan . ' ulasan',
-                    default => 'Skor ' . $r['nilai'],
-                };
-                return $b->kartu($fav, $mark) + ['rank' => $i + 1, 'label' => $label];
-            })->filter()->values()->all();
+        // Periode aktif default untuk tampilan statistik
+        $periode = 'mingguan';
+
+        // Periode minggu berjalan: Senin sampai Minggu
+        $awal = Carbon::now()->startOfWeek(Carbon::MONDAY);
+        $akhir = Carbon::now()->endOfWeek(Carbon::SUNDAY);
+        $awalMinggu = $awal->toDateString();
+        $akhirMinggu = $akhir->toDateString();
+
+        // Periode minggu lalu (untuk persentase tren)
+        $awalLalu = $awal->copy()->subWeek()->toDateString();
+        $akhirLalu = $akhir->copy()->subWeek()->toDateString();
+
+        // Total peminjaman minggu ini
+        $totalPeminjaman = DB::table('peminjaman')
+            ->whereBetween('tgl_pinjam', [$awalMinggu, $akhirMinggu])
+            ->count();
+
+        // Total peminjaman minggu lalu
+        $totalMingguLalu = DB::table('peminjaman')
+            ->whereBetween('tgl_pinjam', [$awalLalu, $akhirLalu])
+            ->count();
+
+        // Tren (%) dibanding minggu lalu; null jika minggu lalu kosong
+        $tren = $totalMingguLalu > 0
+            ? (int) round((($totalPeminjaman - $totalMingguLalu) / $totalMingguLalu) * 100)
+            : null;
+
+        // Jumlah pembaca unik minggu ini
+        $kolomPeminjam = collect(Schema::getColumnListing('peminjaman'))
+            ->first(fn ($kolom) => in_array($kolom, [
+                'anggota_id',
+                'id_anggota',
+                'user_id',
+                'member_id',
+            ]));
+
+        $totalPembaca = $kolomPeminjam
+            ? DB::table('peminjaman')
+                ->whereBetween('tgl_pinjam', [$awalMinggu, $akhirMinggu])
+                ->distinct()
+                ->count($kolomPeminjam)
+            : 0;
+
+        // Rating rata-rata seluruh buku
+        $ratingRataRata = round((float) DB::table('buku')->avg('rating'), 1);
+
+        // Buku paling banyak dipinjam minggu ini
+        $bukuPopuler = DB::table('peminjaman')
+            ->join('eksemplar_buku', 'peminjaman.eksemplar_id', '=', 'eksemplar_buku.id')
+            ->join('buku', 'eksemplar_buku.buku_id', '=', 'buku.id')
+            ->whereBetween('peminjaman.tgl_pinjam', [$awalMinggu, $akhirMinggu])
+            ->select(
+                'buku.id',
+                'buku.judul',
+                'buku.penulis',
+                'buku.sampul',
+                'buku.rating',
+                DB::raw('COUNT(peminjaman.id) as total_pinjam')
+            )
+            ->groupBy('buku.id', 'buku.judul', 'buku.penulis', 'buku.sampul', 'buku.rating')
+            ->orderByDesc('total_pinjam')
+            ->limit(5)
+            ->get();
+
+        // Buku paling banyak dipinjam sepanjang waktu
+        $bukuTerpopuler = DB::table('peminjaman')
+            ->join('eksemplar_buku', 'peminjaman.eksemplar_id', '=', 'eksemplar_buku.id')
+            ->join('buku', 'eksemplar_buku.buku_id', '=', 'buku.id')
+            ->select(
+                'buku.id',
+                'buku.judul',
+                'buku.penulis',
+                'buku.sampul',
+                'buku.rating',
+                DB::raw('COUNT(peminjaman.id) as total_pinjam')
+            )
+            ->groupBy('buku.id', 'buku.judul', 'buku.penulis', 'buku.sampul', 'buku.rating')
+            ->orderByDesc('total_pinjam')
+            ->limit(5)
+            ->get();
+
+        // Buku dengan rating tertinggi
+        $ratingTertinggi = DB::table('buku')
+            ->select('id', 'judul', 'penulis', 'sampul', 'rating')
+            ->orderByDesc('rating')
+            ->orderBy('judul')
+            ->limit(5)
+            ->get();
+
+        // Deskripsi buku (kolom dicari otomatis agar tidak error bila namanya berbeda)
+        $kolomDeskripsi = collect(Schema::getColumnListing('buku'))
+            ->first(fn ($kolom) => in_array($kolom, [
+                'deskripsi',
+                'sinopsis',
+                'synopsis',
+                'description',
+                'ringkasan',
+            ]));
+
+        foreach ([$bukuPopuler, $bukuTerpopuler, $ratingTertinggi] as $daftar) {
+            $this->sertakanDeskripsi($daftar, $kolomDeskripsi);
         }
- 
-        return view('statistik', [
-            'tabs' => $tabs,
-            'periode' => $awal->translatedFormat('d M') . ' – ' . $akhir->translatedFormat('d M Y'),
-        ]);
+
+        // Jumlah peminjaman setiap hari
+        $dataHarian = DB::table('peminjaman')
+            ->select('tgl_pinjam', DB::raw('COUNT(*) as jumlah'))
+            ->whereBetween('tgl_pinjam', [$awalMinggu, $akhirMinggu])
+            ->groupBy('tgl_pinjam')
+            ->get()
+            ->keyBy('tgl_pinjam');
+
+        $labelHari = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+        $riwayatMingguan = collect();
+
+        for ($i = 0; $i < 7; $i++) {
+            $tanggal = $awal->copy()->addDays($i)->toDateString();
+            $riwayatMingguan->push([
+                'label' => $labelHari[$i],
+                'tanggal' => $awal->copy()->addDays($i)->locale('id')->translatedFormat('l, j F Y'),
+                'jumlah' => (int) ($dataHarian->get($tanggal)->jumlah ?? 0),
+            ]);
+        }
+
+        return view('statistik', compact(
+            'periode',
+            'awalMinggu',
+            'akhirMinggu',
+            'totalPeminjaman',
+            'totalPembaca',
+            'ratingRataRata',
+            'tren',
+            'bukuPopuler',
+            'bukuTerpopuler',
+            'ratingTertinggi',
+            'riwayatMingguan'
+        ));
     }
- 
-    /** Hitung 3 peringkat (maks. 10 buku). */
-    private function hitung(): array
+
+    // Menempelkan deskripsi buku ke daftar buku (tanpa ikut di-group by)
+    private function sertakanDeskripsi($daftar, ?string $kolom): void
     {
-        $pinjam = Peminjaman::join('eksemplar_buku', 'eksemplar_buku.id', '=', 'peminjaman.eksemplar_id')
-            ->select('eksemplar_buku.buku_id', DB::raw('COUNT(*) as n'))->groupBy('eksemplar_buku.buku_id')->pluck('n', 'buku_id');
-        $booking = Booking::select('buku_id', DB::raw('COUNT(*) as n'))->groupBy('buku_id')->pluck('n', 'buku_id');
-        $favorit = KoleksiBuku::where('tipe', 'favorit')->select('buku_id', DB::raw('COUNT(*) as n'))->groupBy('buku_id')->pluck('n', 'buku_id');
-        $bookmark = KoleksiBuku::where('tipe', 'bookmark')->select('buku_id', DB::raw('COUNT(*) as n'))->groupBy('buku_id')->pluck('n', 'buku_id');
- 
-        $semua = Buku::select('id', 'rating')->withCount('ulasan')->get();
- 
-        // Populer = pinjam x3 + booking x2 + favorit x2 + bookmark x1 + jumlah ulasan x1
-        $populer = $semua->map(fn ($b) => [
-            'id' => $b->id, 'rating' => (float) $b->rating,
-            'nilai' => 3 * (int) ($pinjam[$b->id] ?? 0) + 2 * (int) ($booking[$b->id] ?? 0) + 2 * (int) ($favorit[$b->id] ?? 0)
-                + (int) ($bookmark[$b->id] ?? 0) + (int) $b->ulasan_count,
-        ])->sortBy([['nilai', 'desc'], ['rating', 'desc']])->take(10)->map(fn ($r) => ['id' => $r['id'], 'nilai' => $r['nilai']])->values()->all();
- 
-        $dipinjam = $semua->map(fn ($b) => ['id' => $b->id, 'nilai' => (int) ($pinjam[$b->id] ?? 0)])
-            ->filter(fn ($r) => $r['nilai'] > 0)->sortByDesc('nilai')->take(10)->values()->all();
- 
-        $rating = $semua->sortBy([['rating', 'desc'], ['ulasan_count', 'desc']])->take(10)
-            ->map(fn ($b) => ['id' => $b->id, 'nilai' => (float) $b->rating])->values()->all();
- 
-        return compact('populer', 'dipinjam', 'rating');
+        $deskripsi = ($kolom && $daftar->isNotEmpty())
+            ? DB::table('buku')->whereIn('id', $daftar->pluck('id'))->pluck($kolom, 'id')
+            : collect();
+
+        foreach ($daftar as $buku) {
+            $buku->deskripsi = $deskripsi->get($buku->id);
+        }
     }
 }

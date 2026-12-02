@@ -1,7 +1,6 @@
 @extends('layouts.profile')
 @section('title', 'Profil & Koleksi')
 @section('page', 'page-peminjaman')
-
 @php
     $items = match($tab) {
         'favorit'  => $favorit,
@@ -14,7 +13,6 @@
         default    => $sudahDibaca->count() . ' Buku Sudah Dibaca',
     };
 @endphp
-
 @section('content')
 <style>
     .koleksi-top {
@@ -54,7 +52,6 @@
         color: #ffffff;
         border-color: #1a1464;
     }
-
     .koleksi-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -112,7 +109,7 @@
         color: #6b7280;
         margin: 0 0 0.5rem;
     }
-    
+
     .koleksi-aksi {
         display: flex;
         align-items: center;
@@ -147,7 +144,6 @@
         background: #fecaca;
     }
 </style>
-
 <section>
     <div class="koleksi-top">
         <header class="head" style="margin-bottom: 0;">
@@ -156,7 +152,6 @@
                 <h1 class="title-sans">{{ $heading }}</h1>
             </div>
         </header>
-
         <div class="koleksi-tabs">
             <a href="{{ route('profile.index', ['tab' => 'selesai']) }}"
                class="koleksi-tab {{ $tab === 'selesai' ? 'is-active' : '' }}">
@@ -172,7 +167,6 @@
             </a>
         </div>
     </div>
-
     <div class="table-card" style="padding: 1.25rem;">
         @if($items->isEmpty())
             <p class="muted" style="text-align: center; padding: 2rem 0; margin: 0;">
@@ -193,7 +187,6 @@
                             <h2 class="koleksi-judul">{{ $buku->judul }}</h2>
                             <p class="koleksi-penulis">{{ $buku->penulis ?? '-' }}</p>
                         </div>
-
                         <div class="koleksi-aksi">
                             @if($tab === 'favorit')
                                 <span class="koleksi-label">Favorit</span>

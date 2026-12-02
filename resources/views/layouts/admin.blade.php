@@ -27,7 +27,6 @@
       ['Log Aktivitas', 'admin.log', 'clipboard', 'admin.log', 0],
       'ALAT',
       ['Cetak QR', 'qr.index', 'printer', 'qr.*', 0],
-      ['Panel Petugas', 'petugas.dashboard', 'scan', 'petugas.*', 0],
     ];
   @endphp
   <div id="scrim" class="pointer-events-none fixed inset-0 z-30 bg-ink/50 opacity-0 transition-opacity duration-500 lg:hidden"></div>
@@ -46,7 +45,6 @@
     </nav>
     <div class="mt-6 rounded-2xl bg-white/10 p-3 text-xs"><p class="font-semibold">{{ $au->name }}</p><p class="text-white/60">{{ $au->roleLabel() }}</p></div>
   </aside>
-
   <div class="lg:ml-[17rem]">
     <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-neutral-200/70 bg-white/90 px-4 py-3 backdrop-blur lg:px-8">
       <div class="flex items-center gap-3">
@@ -60,12 +58,11 @@
         </button>
         <div id="user-menu" class="invisible absolute right-0 top-12 z-40 w-56 origin-top-right scale-90 rounded-2xl bg-white p-4 text-black opacity-0 shadow-2xl ring-1 ring-neutral-200 transition duration-300">
           <p class="truncate text-sm font-semibold">{{ $au->name }}</p><p class="text-xs text-neutral-500">{{ $au->roleLabel() }}</p>
-          <a href="{{ route('profil') }}" class="mt-3 block rounded-xl bg-ink/5 py-2 text-center text-xs font-semibold text-ink hover:bg-ink/10">Profil &amp; kata sandi</a>
+          <a href="{{ route('profile.index') }}" class="mt-3 block rounded-xl bg-ink/5 py-2 text-center text-xs font-semibold text-ink hover:bg-ink/10">Profil &amp; kata sandi</a>
           <form method="POST" action="{{ route('logout') }}" class="mt-2">@csrf<button class="w-full rounded-xl bg-ink/5 py-2 text-xs font-semibold text-ink hover:bg-ink hover:text-white">Keluar</button></form>
         </div>
       </div>
     </header>
-
     <main class="px-4 py-6 lg:px-8">
       <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div><h1 class="text-2xl font-bold text-ink lg:text-[1.75rem]">@yield('title')</h1><p class="text-sm text-neutral-500">@yield('sub')</p></div>
@@ -75,7 +72,6 @@
       @yield('content')
     </main>
   </div>
-
   <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 z-[60] max-w-[90vw] -translate-x-1/2 translate-y-24 rounded-full bg-ink px-5 py-3 text-sm font-medium text-white opacity-0 shadow-2xl transition duration-500" role="status" data-flash="{{ session('toast') }}"></div>
   @stack('scripts')
 </body>

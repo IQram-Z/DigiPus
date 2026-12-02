@@ -71,30 +71,38 @@
   const extractCardInfo = () => {
     const card = $('.id-card') || $('[data-id-card]') || document.body;
     const cardText = card.innerText || '';
-
     const nameVal =
       card.querySelector('[data-card-name], .id-card__name')?.textContent?.trim() ||
       $('#uName')?.textContent?.trim() ||
       'Demo Anggota';
-
     const idVal =
       card.querySelector('[data-card-id], .id-card__id')?.textContent?.trim() ||
       (cardText.match(/DP-\d{4}-\d+/i)?.[0]) ||
       $('.member-id')?.textContent?.replace(/^ID\s*Member\s*:\s*/i, '').trim() ||
       'DP-2026-0142';
-
     const expVal =
       card.querySelector('[data-card-expiry], .id-card__expiry')?.textContent?.trim() ||
       (cardText.match(/Berlaku\s+sampai\s+[^\n]+/i)?.[0]?.trim()) ||
       '';
-
     const photoEl = card.querySelector('.id-card__photo img') || $('#avatar img');
-
-    return { nameVal, idVal, expVal, photoEl };
+    const qrCanvasEl = card.querySelector('.id-card__qr canvas, canvas[data-code], .id-card canvas');
+    return { card, nameVal, idVal, expVal, photoEl, qrCanvasEl };
   };
 
-  const buildCardCanvas = () => {
-    const { nameVal, idVal, expVal, photoEl } = extractCardInfo();
+  const getRealQrCanvas = async (qrCanvasEl, idVal) => {
+    if (qrCanvasEl && qrCanvasEl.width > 0 && qrCanvasEl.height > 0) {
+      return qrCanvasEl;
+    }
+    if (typeof window.DigiPusQR === 'function') {
+      const tmp = document.createElement('canvas');
+      await window.DigiPusQR(tmp, idVal, { keepSize: true });
+      return tmp;
+    }
+    return null;
+  };
+
+  const buildFallbackCanvas = async (nameVal, idVal, expVal, photoEl, qrCanvasEl) => {
+    const realQr = await getRealQrCanvas(qrCanvasEl, idVal);
     const scale = 2;
     const w = 680;
     const h = 400;
@@ -108,14 +116,12 @@
     roundRect(ctx, 0, 0, w, h, 28);
     ctx.clip();
 
-    // Latar belakang biru DigiPus
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#181064');
     grad.addColorStop(1, '#26198c');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Dekorasi lingkaran kanan atas & kiri bawah
     ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.beginPath();
     ctx.arc(w - 20, 15, 135, 0, Math.PI * 2);
@@ -126,7 +132,6 @@
     ctx.arc(22, h - 14, 72, 0, Math.PI * 2);
     ctx.fill();
 
-    // Header brand & label kartu
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 28px Inter, system-ui, -apple-system, sans-serif';
     ctx.fillText('DigiPus.', 36, 58);
@@ -135,14 +140,12 @@
     ctx.font = '600 13px Inter, system-ui, -apple-system, sans-serif';
     ctx.fillText('KARTU ANGGOTA', w - 155, 52);
 
-    // Foto profil di kiri
     const px = 36, py = 172, pw = 116, ph = 132;
     ctx.save();
     roundRect(ctx, px, py, pw, ph, 18);
     ctx.clip();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.fillRect(px, py, pw, ph);
-
     if (photoEl && photoEl.complete && photoEl.naturalWidth > 0) {
       try {
         const ir = photoEl.naturalWidth / photoEl.naturalHeight;
@@ -157,18 +160,16 @@
         }
         ctx.drawImage(photoEl, sx, sy, sw, sh, px, py, pw, ph);
       } catch {
-        // Jika gambar memblokir export canvas, tetap lanjutkan tanpa error
+        // Lewati jika gambar memblokir export canvas
       }
     }
     ctx.restore();
 
-    // Border tipis foto profil
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 2;
     roundRect(ctx, px, py, pw, ph, 18);
     ctx.stroke();
 
-    // Teks informasi anggota di tengah
     const tx = 176;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.font = '500 14px Inter, system-ui, -apple-system, sans-serif';
@@ -192,32 +193,48 @@
       ctx.fillText(expVal, tx, 328);
     }
 
-    // Kotak QR dummy di kanan
-    const qx = w - 148, qy = 182, qs = 112;
+    const qx = w - 154, qy = 176, qs = 124;
     ctx.fillStyle = '#ffffff';
     roundRect(ctx, qx, qy, qs, qs, 18);
     ctx.fill();
 
-    ctx.fillStyle = '#181064';
-    const cell = 8;
-    const startX = qx + 16;
-    const startY = qy + 16;
-    for (let r = 0; r < 10; r++) {
-      for (let c = 0; c < 10; c++) {
-        if ((r + c) % 2 === 0 || (r * 3 + c) % 5 === 0) {
-          ctx.fillRect(startX + c * cell, startY + r * cell, cell - 2, cell - 2);
-        }
+    if (realQr) {
+      try {
+        ctx.drawImage(realQr, qx + 10, qy + 10, qs - 20, qs - 20);
+      } catch {
+        // Lewati jika canvas tidak bisa digambar
       }
     }
 
     ctx.restore();
-    return { canvas, idVal };
+    return canvas;
+  };
+
+  const buildCardCanvas = async () => {
+    const { card, nameVal, idVal, expVal, photoEl, qrCanvasEl } = extractCardInfo();
+    await getRealQrCanvas(qrCanvasEl, idVal);
+
+    if (typeof window.html2canvas === 'function' && card && card !== document.body) {
+      try {
+        const captured = await window.html2canvas(card, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: null,
+        });
+        return { canvas: captured, idVal };
+      } catch {
+        // Jatuh ke fallback canvas jika html2canvas gagal
+      }
+    }
+
+    const fallback = await buildFallbackCanvas(nameVal, idVal, expVal, photoEl, qrCanvasEl);
+    return { canvas: fallback, idVal };
   };
 
   const triggerDownload = (canvas, idVal) => {
     const safeId = idVal.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'anggota';
     const fileName = `Kartu-Anggota-${safeId}.png`;
-
     if (canvas.toBlob) {
       canvas.toBlob(blob => {
         if (blob) {
@@ -240,7 +257,6 @@
       }, 'image/png');
       return;
     }
-
     const a = document.createElement('a');
     a.href = canvas.toDataURL('image/png');
     a.download = fileName;
@@ -263,7 +279,7 @@
     if (e.target.closest('#btnDownload, [data-download-card]')) {
       e.preventDefault();
       try {
-        const { canvas, idVal } = buildCardCanvas();
+        const { canvas, idVal } = await buildCardCanvas();
         triggerDownload(canvas, idVal);
         toast('Kartu anggota diunduh');
       } catch (err) {

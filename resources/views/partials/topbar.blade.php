@@ -1,28 +1,50 @@
-@php $tu = auth()->user(); @endphp
-<div class="flex items-center justify-between lg:absolute lg:right-[2.1875rem] lg:top-[1.75rem] lg:z-20 lg:justify-end">
+@php
+  $tu = auth()->user();
+  $unreadNotifCount = $tu
+    ? collect(\App\Http\Controllers\NotifikasiController::daftarUntukUser($tu))
+        ->where('sudah_dibaca', false)
+        ->count()
+    : 0;
+@endphp
+{{--
+  [CATATAN ADJUST POSISI TOPBAR]
+  - lg:top-[0.25rem]    -> naikkan/turunkan posisi profil & lonceng di desktop (makin kecil angkanya, makin ke atas; misal 0rem / 0.25rem / 0.5rem).
+  - lg:right-[2.1875rem] -> geser kiri-kanan dari tepi kanan layar.
+--}}
+<div class="flex items-center justify-between lg:absolute lg:right-[2.1875rem] lg:top-[0.25rem] lg:z-20 lg:justify-end">
   <button id="menu" type="button" class="grid size-10 place-items-center rounded-xl bg-white/15 text-white lg:hidden" aria-label="Buka menu">
     @include('partials.icons', ['icon' => 'rows', 'cls' => 'size-5'])
   </button>
-  <div class="relative flex items-center gap-3.5 text-white">
+  <div class="relative flex items-center gap-3 text-white">
     <div class="flex items-center gap-2">
-      <a href="{{ route('profile.index') }}" class="flex items-center gap-3">
+      <a href="{{ route('profile.index') }}" class="flex items-center gap-2.5">
         <img
           src="{{ $tu->fotoUrl() }}"
           alt="{{ $tu->name }}"
-          class="size-10 rounded-full border-2 border-white object-cover"
+          class="size-10 shrink-0 rounded-full border-2 border-white object-cover"
         >
         <span class="hidden max-w-[11rem] truncate font-pop text-sm font-semibold tracking-wide sm:inline">
           {{ $tu->name }}
         </span>
       </a>
-      <button id="user-menu-btn" type="button" class="grid size-7 place-items-center rounded-lg text-white/90 transition hover:bg-white/10 hover:text-white" aria-label="Buka menu ringkasan" aria-expanded="false" aria-controls="user-menu">
+      <button id="user-menu-btn" type="button" class="grid size-7 shrink-0 place-items-center rounded-lg text-white/90 transition hover:bg-white/10 hover:text-white" aria-label="Buka menu ringkasan" aria-expanded="false" aria-controls="user-menu">
         @include('partials.icons', ['icon' => 'down', 'cls' => 'size-3 transition-transform duration-200'])
       </button>
     </div>
-    <button type="button" class="text-white/90 transition hover:scale-110" data-soon="Notifikasi" aria-label="Notifikasi">
+    {{-- [CATATAN ADJUST ICON NOTIF & BADGE]: ubah size-9 jika ingin ukuran tombol lonceng lebih besar/kecil, atau top/right pada span badge --}}
+    <a href="{{ route('notifikasi.index') }}"
+       class="relative grid size-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/95 transition hover:bg-white/20 hover:text-white"
+       title="Notifikasi"
+       aria-label="Notifikasi">
       @include('partials.icons', ['icon' => 'bell', 'cls' => 'size-[1.125rem]'])
-    </button>
-    <div id="user-menu" class="invisible absolute right-0 top-[3.25rem] z-30 w-56 origin-top-right scale-90 rounded-2xl bg-white p-4 text-black opacity-0 shadow-2xl transition duration-300">
+      @if ($unreadNotifCount > 0)
+        <span style="position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9999px;background:#f59e0b;color:#ffffff;font-family:'Inter',sans-serif;font-size:10px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+          {{ $unreadNotifCount > 99 ? '99+' : $unreadNotifCount }}
+        </span>
+      @endif
+    </a>
+    {{-- [CATATAN ADJUST DROPDOWN USER]: sesuaikan top-[2.4rem] jika posisi topbar diubah --}}
+    <div id="user-menu" class="invisible absolute right-0 top-[2.4rem] z-30 w-56 origin-top-right scale-90 rounded-2xl bg-white p-4 text-black opacity-0 shadow-2xl transition duration-300">
       <p class="truncate font-pop text-sm font-semibold">{{ $tu->name }}</p>
       <p class="font-pop text-xs text-neutral-500">{{ $tu->roleLabel() }}@if ($tu->anggota) &middot; {{ $tu->anggota->no_anggota }}@endif</p>
       @if ($tu->isAnggota())

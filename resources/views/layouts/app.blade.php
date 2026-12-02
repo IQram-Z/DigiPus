@@ -14,6 +14,7 @@
     $nav = [
       ['Discover', route('dashboard'), 'home', 'discover', request()->routeIs('dashboard')],
       ['Book Collection', route('dashboard') . '#collection', 'library', 'collection', false],
+      ['Statistik', route('statistik'), 'chart', null, request()->routeIs('statistik')],
     ];
     if ($nu->isAnggota()) {
       $nav[] = ['Peminjaman Saya', route('member.peminjaman'), 'clock', null, request()->routeIs('member.peminjaman')];

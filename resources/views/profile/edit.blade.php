@@ -1,9 +1,7 @@
 @extends('layouts.profile')
-
 @section('title', 'Edit Profil')
 @section('page', 'page-edit-profile')
 @section('hide_topbar', true)
-
 @section('content')
 <style>
     .ep-container {
@@ -12,7 +10,6 @@
         padding: 0.5rem 0 3rem;
         font-family: 'Inter', sans-serif;
     }
-
     @keyframes epFadeUp {
         from { opacity: 0; transform: translateY(12px); }
         to   { opacity: 1; transform: translateY(0); }
@@ -20,7 +17,6 @@
     .ep-anim { opacity: 0; animation: epFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
     .ep-d1 { animation-delay: 0.05s; }
     .ep-d2 { animation-delay: 0.12s; }
-
     /* Header Luar Container */
     .ep-page-header {
         margin-bottom: 1.65rem;
@@ -57,7 +53,6 @@
         margin: 0;
         line-height: 1.5;
     }
-
     /* Card Utama */
     .ep-card {
         background: #ffffff;
@@ -70,7 +65,6 @@
         .ep-card { padding: 1.35rem 1.25rem; }
         .ep-main-title { font-size: 1.8rem; }
     }
-
     /* Baris Foto Profil di dalam Card */
     .ep-avatar-bar {
         display: flex;
@@ -95,7 +89,6 @@
         border: 2.5px solid #f59e0b;
         flex-shrink: 0;
     }
-
     .ep-section-label {
         font-size: 0.78rem;
         font-weight: 700;
@@ -104,7 +97,6 @@
         color: #1a1464;
         margin: 0 0 1.15rem;
     }
-
     /* Grid Form Presisi */
     .ep-form-grid {
         display: grid;
@@ -116,7 +108,6 @@
         .ep-form-grid { grid-template-columns: 1fr; }
     }
     .ep-span-2 { grid-column: 1 / -1; }
-
     .ep-field-wrap {
         display: flex;
         flex-direction: column;
@@ -134,7 +125,6 @@
         color: #1e293b;
         margin: 0;
     }
-
     /* Tag Status Field */
     .ep-tag-lock {
         font-size: 0.7rem;
@@ -152,7 +142,6 @@
         padding: 0.15rem 0.5rem;
         border-radius: 6px;
     }
-
     /* Input */
     .ep-input {
         width: 100% !important;
@@ -184,15 +173,14 @@
         color: #64748b !important;
         border-color: #e2e8f0 !important;
         cursor: not-allowed;
+        user-select: none;
     }
-
     .ep-helper {
         font-size: 0.75rem;
         color: #64748b;
         margin-top: 0.32rem;
         line-height: 1.35;
     }
-
     /* Buttons */
     .ep-footer-actions {
         margin-top: 1.5rem;
@@ -238,7 +226,6 @@
         border-color: #1a1464;
         background: #f8fafc;
     }
-
     /* Alert */
     .ep-alert {
         padding: 0.85rem 1.1rem;
@@ -250,7 +237,6 @@
     .ep-alert-ok  { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
     .ep-alert-err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
 </style>
-
 <div class="ep-container">
     {{-- Header Halaman di Luar Container --}}
     <div class="ep-page-header ep-anim ep-d1">
@@ -258,11 +244,9 @@
         <h1 class="ep-main-title">Edit Profil</h1>
         <p class="ep-main-subtitle">Perbarui informasi identitas dan kontak keanggotaan kamu.</p>
     </div>
-
     @if($errors->any())
         <div class="ep-alert ep-alert-err ep-anim">⚠ {{ $errors->first() }}</div>
     @endif
-
     {{-- Container Form Edit Profil --}}
     <div class="ep-card ep-anim ep-d2">
         {{-- Baris Ganti Foto --}}
@@ -275,7 +259,6 @@
                     <span style="font-size:0.8rem;color:#64748b;">Format JPG/PNG, maksimal ukuran 2 MB.</span>
                 </div>
             </div>
-
             <form action="{{ route('profile.avatar') }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 <label class="ep-btn-outline">
@@ -284,9 +267,7 @@
                 </label>
             </form>
         </div>
-
         <p class="ep-section-label">Informasi Keanggotaan</p>
-
         <form action="{{ route('profile.update') }}" method="POST">
             @csrf
             <div class="ep-form-grid">
@@ -298,7 +279,6 @@
                     </div>
                     <input type="text" class="ep-input" value="{{ $user['member_id'] }}" readonly>
                 </div>
-
                 {{-- Email (Read-only) --}}
                 <div class="ep-field-wrap">
                     <div class="ep-label-row">
@@ -307,7 +287,6 @@
                     </div>
                     <input type="email" class="ep-input" value="{{ $user['email'] }}" readonly>
                 </div>
-
                 {{-- Username (Jeda 7 Hari) --}}
                 <div class="ep-field-wrap">
                     <div class="ep-label-row">
@@ -328,16 +307,16 @@
                         @endif
                     </span>
                 </div>
-
-                {{-- Nama Lengkap --}}
+                {{-- Nama Lengkap (Permanen · Hanya Petugas) --}}
                 <div class="ep-field-wrap">
                     <div class="ep-label-row">
                         <label for="f-fullname">Nama Lengkap</label>
+                        <span class="ep-tag-lock">Hanya petugas</span>
                     </div>
-                    <input id="f-fullname" type="text" name="full_name" maxlength="60" class="ep-input"
-                           value="{{ old('full_name', $user['full_name']) }}" required>
+                    <input id="f-fullname" type="text" maxlength="60" class="ep-input"
+                           value="{{ $user['full_name'] }}" readonly aria-readonly="true">
+                    <span class="ep-helper">Nama lengkap permanen untuk kartu anggota. Perubahan hanya dapat dilakukan oleh petugas.</span>
                 </div>
-
                 {{-- No HP / Telepon --}}
                 <div class="ep-field-wrap ep-span-2">
                     <div class="ep-label-row">
@@ -346,7 +325,6 @@
                     <input id="f-telp" type="text" name="no_telepon" maxlength="20" class="ep-input"
                            placeholder="Contoh: 0812-3456-7890" value="{{ old('no_telepon', $user['no_telepon']) }}">
                 </div>
-
                 {{-- Alamat --}}
                 <div class="ep-field-wrap ep-span-2">
                     <div class="ep-label-row">
@@ -355,7 +333,6 @@
                     <textarea id="f-alamat" name="alamat" rows="2" class="ep-input"
                               placeholder="Masukkan alamat tempat tinggal">{{ old('alamat', $user['alamat']) }}</textarea>
                 </div>
-
                 {{-- Bio --}}
                 <div class="ep-field-wrap ep-span-2">
                     <div class="ep-label-row">
@@ -365,13 +342,11 @@
                               placeholder="Tulis deskripsi singkat tentang dirimu...">{{ old('bio', $user['bio']) }}</textarea>
                 </div>
             </div>
-
             <div class="ep-footer-actions">
                 <button type="submit" class="ep-btn-orange">Simpan Perubahan</button>
             </div>
         </form>
     </div>
-
     {{-- Ganti kata sandi --}}
     <div class="ep-card ep-anim ep-d2" style="margin-top:1.25rem">
         <p class="ep-section-label">Ganti Kata Sandi</p>

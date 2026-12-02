@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Anggota, Booking, Denda, KoleksiBuku, Peminjaman};
+use App\Models\{Anggota, BacaBuku, Booking, Denda, KoleksiBuku, Peminjaman};
 use App\Support\Sirkulasi;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,44 +18,40 @@ class ProfileController extends Controller
     private const JEDA_USERNAME_HARI = 7;
 
     /* =====================================================================
-     *  Pengunjung, petugas, administrator  (halaman /profil yang lama)
+     *  Pengunjung, petugas, administrator  (halaman /profil)
      * ===================================================================== */
     public function show()
     {
         $u = Auth::user();
-        // anggota memakai halaman profil bertema anggota (kartu, riwayat pinjam, denda)
         if ($u->isAnggota()) {
             return redirect()->route('profile.index');
         }
-
         $layout = $u->isAdmin() ? 'layouts.admin' : ($u->isPetugas() ? 'layouts.staff' : 'layouts.app');
-
-        return view('profil', ['user' => $u->load('anggota'), 'layout' => $layout]);
+        return view('profile.staf', [
+            'user'   => $u->load('anggota'),
+            'layout' => $layout,
+        ]);
     }
 
     public function update(Request $r)
     {
         $u = Auth::user();
         $data = $r->validate([
-            'name' => 'required|string|max:60',
+            'name'     => 'required|string|max:60',
             'password' => 'nullable|min:6|confirmed',
         ], [
-            'name.required' => 'Nama wajib diisi.',
-            'password.min' => 'Kata sandi baru minimal 6 karakter.',
+            'name.required'      => 'Nama wajib diisi.',
+            'password.min'       => 'Kata sandi baru minimal 6 karakter.',
             'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
         ]);
-
         if (! empty($data['password'])) {
-            // akun biasa wajib memasukkan kata sandi lama; akun Google/Apple boleh langsung membuat kata sandi
             if (! $u->provider && ! Hash::check((string) $r->input('current_password'), $u->password)) {
                 return back()->withErrors(['current_password' => 'Kata sandi saat ini salah.']);
             }
             $u->password = $data['password'];
         }
-
         $u->name = $data['name'];
         $u->save();
-
         return back()->with('toast', 'Profil diperbarui.');
     }
 
@@ -63,33 +59,44 @@ class ProfileController extends Controller
     {
         $user = Auth::user();
         $tab = $request->get('tab', 'wishlist'); // 'sudah_dibaca' | 'wishlist' | 'favorit'
-
         $wishlist = method_exists($user, 'bookmarks')
-            ? $user->bookmarks()->with('kategori')->latest()->get()
+            ? $user->bookmarks()->with('kategori')->latest('koleksi_buku.created_at')->get()
             : collect();
         $favorit = method_exists($user, 'favorites')
-            ? $user->favorites()->with('kategori')->latest()->get()
+            ? $user->favorites()->with('kategori')->latest('koleksi_buku.created_at')->get()
             : collect();
-        $sudahDibaca = method_exists($user, 'readBooks')
-            ? $user->readBooks()->with('kategori')->latest()->get()
-            : collect();
+        $sudahDibaca = BacaBuku::with('buku.kategori')
+            ->where('user_id', $user->id)
+            ->where('status', 'selesai')
+            ->latest('selesai_at')
+            ->latest('id')
+            ->get()
+            ->pluck('buku')
+            ->filter()
+            ->values();
 
         return view('profile.koleksi', compact('user', 'tab', 'wishlist', 'favorit', 'sudahDibaca'));
     }
 
     /* =====================================================================
-     *  Anggota  (route group profile.*, middleware role:anggota)
+     *  Profil utama (/profil & /profile) + Anggota
      * ===================================================================== */
     public function index(Request $request): View
     {
         $authUser = Auth::user();
+        if (! $authUser->isAnggota() && ($authUser->isAdmin() || $authUser->isPetugas())) {
+            $layout = $authUser->isAdmin() ? 'layouts.admin' : 'layouts.staff';
+            return view('profile.staf', [
+                'user'   => $authUser->load('anggota'),
+                'layout' => $layout,
+            ]);
+        }
 
-        // Tab aktif: 'favorit' | 'wishlist' | 'selesai' (default: 'favorit')
         $tab = in_array($request->get('tab'), ['favorit', 'wishlist', 'selesai'], true)
             ? $request->get('tab')
             : 'favorit';
 
-        $favorit = KoleksiBuku::with('buku')
+        $favorit = KoleksiBuku::with('buku.kategori')
             ->where('user_id', $authUser->id)
             ->where('tipe', 'favorit')
             ->latest()
@@ -98,7 +105,7 @@ class ProfileController extends Controller
             ->filter()
             ->values();
 
-        $wishlist = KoleksiBuku::with('buku')
+        $wishlist = KoleksiBuku::with('buku.kategori')
             ->where('user_id', $authUser->id)
             ->where('tipe', 'wishlist')
             ->latest()
@@ -107,18 +114,17 @@ class ProfileController extends Controller
             ->filter()
             ->values();
 
-        $anggota = $authUser->anggota;
-        $sudahDibaca = $anggota
-            ? Peminjaman::with('eksemplar.buku')
-                ->where('anggota_id', $anggota->id)
-                ->where('status_peminjaman', 'dikembalikan')
-                ->latest('tgl_pinjam')
-                ->get()
-                ->map(fn ($p) => optional($p->eksemplar)->buku ?? $p->buku)
-                ->filter()
-                ->values()
-            : collect();
+        $sudahDibaca = BacaBuku::with('buku.kategori')
+            ->where('user_id', $authUser->id)
+            ->where('status', 'selesai')
+            ->latest('selesai_at')
+            ->latest('id')
+            ->get()
+            ->pluck('buku')
+            ->filter()
+            ->values();
 
+        $anggota = $authUser->anggota;
         $extra = [
             'tab'         => $tab,
             'favorit'     => $favorit,
@@ -144,7 +150,7 @@ class ProfileController extends Controller
                 'days_remaining'      => 0,
             ],
             'stats' => [
-                'dibaca'   => $sudahDibaca->count(),
+                'dibaca'   => BacaBuku::where('user_id', $authUser->id)->where('status', 'sedang_dibaca')->count(),
                 'dipinjam' => 0,
                 'booking'  => 0,
             ],
@@ -157,7 +163,6 @@ class ProfileController extends Controller
     {
         $a = Auth::user()->anggota;
         abort_if(! $a, 403);
-
         return $a;
     }
 
@@ -171,11 +176,10 @@ class ProfileController extends Controller
     {
         $u = Auth::user();
         $a = $this->anggota();
-
-        // jeda 7 hari untuk ganti username
         $bisaGanti = true;
         $tglBerikut = null;
         $sisa = 0;
+
         if ($u->username_updated_at) {
             $next = $u->username_updated_at->copy()->addDays(self::JEDA_USERNAME_HARI);
             if (now()->lt($next)) {
@@ -203,7 +207,7 @@ class ProfileController extends Controller
         ];
 
         $stats = [
-            'dibaca'   => Peminjaman::where('anggota_id', $a->id)->where('status_peminjaman', 'dikembalikan')->count(),
+            'dibaca'   => BacaBuku::where('user_id', $u->id)->where('status', 'sedang_dibaca')->count(),
             'dipinjam' => Peminjaman::where('anggota_id', $a->id)->where('status_peminjaman', 'dipinjam')->count(),
             'booking'  => Booking::where('anggota_id', $a->id)->whereIn('status_booking', Sirkulasi::BOOKING_AKTIF)->count(),
         ];
@@ -211,54 +215,145 @@ class ProfileController extends Controller
         return array_merge(compact('user', 'stats'), $extra);
     }
 
-    /** Riwayat peminjaman + booking aktif. */
+    /** Sesi baca di tempat + booking/peminjaman/riwayat. */
     public function peminjaman()
     {
+        $u = Auth::user();
         $a = $this->anggota();
         $baris = [];
-        $buat = fn ($buku, $pinjam, $tempo, string $status, $urut) => [
-            'title' => $buku->judul,
-            'author' => $buku->penulis,
-            'cover_url' => $buku->coverUrl(),
-            'pinjam' => self::tgl($pinjam),
-            'tempo' => $tempo,
-            'status' => $status,
-            'urut' => Carbon::parse($urut)->timestamp,
+
+        $jatuhTempo = fn ($tanggalTenggat, $tanggalDasar) => $tanggalTenggat
+            ? self::tgl($tanggalTenggat)
+            : ($tanggalDasar ? self::tgl(Carbon::parse($tanggalDasar)->addDays(7)) : self::tgl(now()->addDays(7)));
+
+        $buat = fn ($buku, $pinjam, $tempo, string $status, $urut, array $aksi = []) => [
+            'title'     => $buku->judul ?? 'Judul tidak tersedia',
+            'author'    => $buku->penulis ?? '—',
+            'cover_url' => method_exists($buku, 'coverUrl') ? $buku->coverUrl() : asset('images/book-placeholder.png'),
+            'pinjam'    => self::tgl($pinjam),
+            'tempo'     => $tempo,
+            'status'    => $status,
+            'urut'      => $urut ? Carbon::parse($urut)->timestamp : 0,
+            'aksi'      => $aksi,
         ];
 
-        $aktif = Peminjaman::with('eksemplar.buku')->where('anggota_id', $a->id)->where('status_peminjaman', 'dipinjam')->get();
+        $sesiBacaAktif = BacaBuku::with('buku', 'eksemplar')
+            ->where('user_id', $u->id)
+            ->where('status', 'sedang_dibaca')
+            ->latest('mulai_baca_at')
+            ->get();
+
+        foreach ($sesiBacaAktif as $sb) {
+            if (! $sb->buku) {
+                continue;
+            }
+            $baris[] = $buat(
+                $sb->buku,
+                $sb->mulai_baca_at ?? $sb->created_at,
+                'Baca di tempat',
+                'dibaca',
+                $sb->mulai_baca_at ?? $sb->created_at,
+                [
+                    'type'       => 'selesai_baca',
+                    'session_id' => $sb->id,
+                ]
+            );
+        }
+
+        $aktif = Peminjaman::with('eksemplar.buku')
+            ->where('anggota_id', $a->id)
+            ->where('status_peminjaman', 'dipinjam')
+            ->get();
+
         foreach ($aktif as $p) {
+            $buku = optional($p->eksemplar)->buku;
+            if (! $buku) {
+                continue;
+            }
             $telat = Sirkulasi::hariTerlambat($p) > 0;
-            $baris[] = $buat($p->eksemplar->buku, $p->tgl_pinjam, self::tgl($p->tgl_tenggat), $telat ? 'terlambat' : 'dipinjam', $p->tgl_pinjam);
+            $baris[] = $buat(
+                $buku,
+                $p->tgl_pinjam,
+                $jatuhTempo($p->tgl_tenggat, $p->tgl_pinjam),
+                $telat ? 'terlambat' : 'dipinjam',
+                $p->tgl_pinjam
+            );
         }
 
-        $booking = Booking::with('buku')->where('anggota_id', $a->id)->whereIn('status_booking', Sirkulasi::BOOKING_AKTIF)->get();
+        $booking = Booking::with('buku')
+            ->where('anggota_id', $a->id)
+            ->whereIn('status_booking', Sirkulasi::BOOKING_AKTIF)
+            ->get();
+
         foreach ($booking as $b) {
-            $baris[] = $buat($b->buku, $b->tgl_booking, '—', 'booking', $b->tgl_booking);
+            if (! $b->buku) {
+                continue;
+            }
+            $baris[] = $buat(
+                $b->buku,
+                $b->tgl_booking,
+                $jatuhTempo(null, $b->tgl_booking),
+                'booking',
+                $b->tgl_booking,
+                [
+                    'type'       => 'batal_booking',
+                    'booking_id' => $b->id,
+                ]
+            );
         }
 
-        $kembali = Peminjaman::with('eksemplar.buku')->where('anggota_id', $a->id)->where('status_peminjaman', 'dikembalikan')
-            ->orderByDesc('tgl_pinjam')->limit(30)->get();
+        $kembali = Peminjaman::with('eksemplar.buku')
+            ->where('anggota_id', $a->id)
+            ->where('status_peminjaman', 'dikembalikan')
+            ->orderByDesc('tgl_pinjam')
+            ->limit(30)
+            ->get();
+
         foreach ($kembali as $p) {
-            $baris[] = $buat($p->eksemplar->buku, $p->tgl_pinjam, self::tgl($p->tgl_tenggat), 'kembali', $p->tgl_pinjam);
+            $buku = optional($p->eksemplar)->buku;
+            if (! $buku) {
+                continue;
+            }
+            $baris[] = $buat(
+                $buku,
+                $p->tgl_pinjam,
+                $jatuhTempo($p->tgl_tenggat, $p->tgl_pinjam),
+                'kembali',
+                $p->tgl_pinjam
+            );
         }
 
         $riwayat = collect($baris)->sortByDesc('urut')->values()->all();
         $ringkas = [
-            'dipinjam' => $aktif->count(),
-            'booking'  => $booking->count(),
-            'kembali'  => Peminjaman::where('anggota_id', $a->id)->where('status_peminjaman', 'dikembalikan')->count(),
-            'denda'    => Sirkulasi::dendaBelumLunas($a),
+            'dibaca'  => $sesiBacaAktif->count(),
+            'booking' => $booking->count() + $aktif->count(),
+            'kembali' => Peminjaman::where('anggota_id', $a->id)->where('status_peminjaman', 'dikembalikan')->count(),
+            'denda'   => (int) Sirkulasi::dendaBelumLunas($a),
         ];
 
         return view('profile.peminjaman', $this->base(compact('ringkas', 'riwayat')));
     }
 
-    /** Kartu anggota digital (QR berisi nomor anggota, sama dengan yang dipindai petugas di /scan). */
+    public function selesaiBaca(BacaBuku $bacaBuku): RedirectResponse
+    {
+        abort_unless((int) $bacaBuku->user_id === (int) Auth::id(), 403);
+
+        if ($bacaBuku->status !== 'selesai') {
+            $bacaBuku->update([
+                'status'     => 'selesai',
+                'selesai_at' => now(),
+            ]);
+            Sirkulasi::log(Auth::user(), "Selesai baca buku #{$bacaBuku->id} ({$bacaBuku->buku?->judul})");
+        }
+
+        return redirect()
+            ->route('profile.index', ['tab' => 'selesai'])
+            ->with('toast', 'Buku ditandai Selesai dan dipindahkan ke tab Sudah dibaca.');
+    }
+
     public function kartu()
     {
         $a = $this->anggota();
-
         return view('profile.kartu', $this->base([
             'dibuat'  => self::tgl($a->tgl_daftar),
             'berlaku' => $a->berlaku_sampai ? self::tgl($a->berlaku_sampai) : null,
@@ -270,28 +365,24 @@ class ProfileController extends Controller
         return view('profile.edit', $this->base());
     }
 
-    /** Simpan profil: username (jeda 7 hari), nama lengkap, no. telepon, alamat, bio. */
+    /** Simpan profil: username (jeda 7 hari), no. telepon, alamat, bio. Nama lengkap tidak diubah di sini (hanya via petugas). */
     public function simpan(Request $r)
     {
         $u = Auth::user();
         $a = $this->anggota();
         $r->merge(['username' => Str::lower(trim((string) $r->input('username')))]);
-
         $data = $r->validate([
             'username'   => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9._-]+$/', Rule::unique('users', 'username')->ignore($u->id)],
-            'full_name'  => 'required|string|max:60',
             'no_telepon' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]+$/'],
             'alamat'     => 'nullable|string|max:400',
             'bio'        => 'nullable|string|max:400',
         ], [
             'username.required' => 'Username wajib diisi.',
-            'username.min' => 'Username minimal 3 karakter.',
-            'username.regex' => 'Username hanya boleh huruf kecil, angka, titik, garis bawah, dan strip.',
-            'username.unique' => 'Username itu sudah dipakai.',
-            'full_name.required' => 'Nama lengkap wajib diisi.',
-            'no_telepon.regex' => 'No. telepon hanya boleh berisi angka, spasi, +, - dan tanda kurung.',
+            'username.min'      => 'Username minimal 3 karakter.',
+            'username.regex'    => 'Username hanya boleh huruf kecil, angka, titik, garis bawah, dan strip.',
+            'username.unique'   => 'Username itu sudah dipakai.',
+            'no_telepon.regex'  => 'No. telepon hanya boleh berisi angka, spasi, +, - dan tanda kurung.',
         ]);
-
         if ($data['username'] !== $u->username) {
             $next = $u->username_updated_at?->copy()->addDays(self::JEDA_USERNAME_HARI);
             if ($next && now()->lt($next)) {
@@ -301,13 +392,10 @@ class ProfileController extends Controller
             $u->username = $data['username'];
             $u->username_updated_at = now();
         }
-
-        $u->name = $data['full_name'];
         $u->bio = $data['bio'] ?? null;
         $u->save();
         $a->update(['no_telepon' => $data['no_telepon'] ?? null, 'alamat' => $data['alamat'] ?? null]);
         Sirkulasi::log($u, 'Memperbarui profil');
-
         return redirect()->route('profile.peminjaman')->with('toast', 'Perubahan profil berhasil disimpan!');
     }
 
@@ -319,22 +407,18 @@ class ProfileController extends Controller
         if (! $u->provider) {
             $rules['current_password'] = 'required';
         }
-
         $r->validate($rules, [
             'current_password.required' => 'Kata sandi saat ini wajib diisi.',
-            'password.required' => 'Kata sandi baru wajib diisi.',
-            'password.min' => 'Kata sandi baru minimal 6 karakter.',
-            'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
+            'password.required'         => 'Kata sandi baru wajib diisi.',
+            'password.min'              => 'Kata sandi baru minimal 6 karakter.',
+            'password.confirmed'        => 'Konfirmasi kata sandi baru tidak cocok.',
         ]);
-
         if (! $u->provider && ! Hash::check((string) $r->input('current_password'), $u->password)) {
             return back()->withErrors(['current_password' => 'Kata sandi saat ini tidak sesuai.']);
         }
-
         $u->password = $r->input('password');
         $u->save();
         Sirkulasi::log($u, 'Mengganti kata sandi');
-
         return back()->with('toast', 'Kata sandi berhasil diperbarui!');
     }
 
@@ -344,9 +428,8 @@ class ProfileController extends Controller
         $r->validate(['avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048'], [
             'avatar.image' => 'File harus berupa gambar.',
             'avatar.mimes' => 'Format foto harus JPG, PNG, atau WEBP.',
-            'avatar.max' => 'Ukuran foto maksimal 2 MB.',
+            'avatar.max'   => 'Ukuran foto maksimal 2 MB.',
         ]);
-
         $u = Auth::user();
         $path = $r->file('avatar')->store('avatars', 'public');
         if ($u->foto && str_starts_with($u->foto, 'storage/avatars/')) {
@@ -354,21 +437,17 @@ class ProfileController extends Controller
         }
         $u->foto = 'storage/' . $path;
         $u->save();
-
         if ($r->wantsJson()) {
             return response()->json(['ok' => true, 'url' => $u->fotoUrl()]);
         }
-
         return back()->with('toast', 'Foto profil berhasil diperbarui!');
     }
 
     /* ----------------------------- Denda ----------------------------- */
-    /** Denda milik anggota yang sedang login dan belum lunas; selain itu 404. */
     private function dendaMilik(Denda $denda): Denda
     {
         $denda->loadMissing('peminjaman.eksemplar.buku', 'peminjaman.pengembalian');
         abort_unless($denda->peminjaman->anggota_id === $this->anggota()->id && $denda->status_pembayaran === 'belum_lunas', 404);
-
         return $denda;
     }
 
@@ -381,37 +460,32 @@ class ProfileController extends Controller
             ->orderBy('id')->get()
             ->map(function (Denda $d) {
                 $buku = $d->peminjaman->eksemplar->buku;
-
                 return [
-                    'id' => $d->id,
-                    'title' => $buku->judul,
-                    'author' => $buku->penulis,
+                    'id'        => $d->id,
+                    'title'     => $buku->judul,
+                    'author'    => $buku->penulis,
                     'cover_url' => $buku->coverUrl(),
-                    'pinjam' => self::tgl($d->peminjaman->tgl_pinjam),
-                    'kembali' => self::tgl($d->peminjaman->pengembalian?->tgl_kembali),
-                    'hari' => $d->jumlah_hari_terlambat,
-                    'tarif' => $d->tarif_per_hari,
-                    'total' => $d->total_denda,
-                    'pending' => (bool) $d->bayar_diajukan_at,
-                    'metode' => $d->metode_bayar,
+                    'pinjam'    => self::tgl($d->peminjaman->tgl_pinjam),
+                    'kembali'   => self::tgl($d->peminjaman->pengembalian?->tgl_kembali),
+                    'hari'      => $d->jumlah_hari_terlambat,
+                    'tarif'     => $d->tarif_per_hari,
+                    'total'     => $d->total_denda,
+                    'pending'   => (bool) $d->bayar_diajukan_at,
+                    'metode'    => $d->metode_bayar,
                 ];
             })->all();
-
         return view('profile.denda', $this->base(compact('daftarDenda')));
     }
 
-    /** Pilih metode bayar. Tunai -> diajukan ke petugas; QRIS -> halaman QR. */
     public function bayarDenda(Request $r)
     {
         $data = $r->validate(['denda_id' => 'required|integer|exists:denda,id', 'metode' => 'required|in:qris,tunai']);
         $denda = $this->dendaMilik(Denda::findOrFail($data['denda_id']));
         if ($data['metode'] === 'tunai') {
             $this->ajukan($denda, 'tunai');
-
             return redirect()->route('profile.denda.index')
                 ->with('toast', 'Silakan selesaikan pembayaran tunai di meja layanan DigiPus.');
         }
-
         return redirect()->route('profile.denda.qris', $denda);
     }
 
@@ -424,15 +498,12 @@ class ProfileController extends Controller
             'judul' => $denda->peminjaman->eksemplar->buku->judul,
             'total' => (int) $denda->total_denda,
         ];
-
         return view('profile.denda-qris', $this->base(compact('transaksi')));
     }
 
-    /** "Saya sudah membayar": status denda TIDAK langsung lunas, menunggu verifikasi petugas. */
     public function selesaiDenda(Denda $denda)
     {
         $this->ajukan($this->dendaMilik($denda), 'qris');
-
         return redirect()->route('profile.denda.index')
             ->with('toast', 'Terima kasih! Pembayaran akan dicatat lunas setelah diverifikasi petugas.');
     }
@@ -449,13 +520,11 @@ class ProfileController extends Controller
             'buku_id' => ['required', 'integer', 'exists:buku,id'],
             'tipe'    => ['required', 'in:favorit,wishlist'],
         ]);
-
         $userId = Auth::id();
         $existing = KoleksiBuku::where('user_id', $userId)
             ->where('buku_id', $validated['buku_id'])
             ->where('tipe', $validated['tipe'])
             ->first();
-
         if ($existing) {
             $existing->delete();
             $message = 'Buku dihapus dari ' . ucfirst($validated['tipe']) . '.';
@@ -467,7 +536,6 @@ class ProfileController extends Controller
             ]);
             $message = 'Buku ditambahkan ke ' . ucfirst($validated['tipe']) . '.';
         }
-
         return back()->with('success', $message);
     }
 }
